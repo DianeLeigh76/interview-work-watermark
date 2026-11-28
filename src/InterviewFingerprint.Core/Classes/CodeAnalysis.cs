@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace InterviewFingerprint.Classes;
 
-internal static class CodeAnalysis
+public static class CodeAnalysis
 {
 
     private static String[] Tokens(String source)
@@ -45,7 +45,7 @@ internal static class CodeAnalysis
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
     }
 
-    internal static FingerprintResult Fingerprint(String file)
+    public static FingerprintResult Fingerprint(String file)
     {
         // Hash and tokenize the same byte snapshot, so a file modified between reads
         // cannot produce an exact hash and a syntax hash for different versions.
@@ -113,7 +113,7 @@ internal static class CodeAnalysis
         return result;
     }
 
-    internal static ComparisonResult Compare(String a, String b)
+    public static ComparisonResult Compare(String a, String b)
     {
         var first = Tokens(ReadSource(File.ReadAllBytes(a)));
         var second = Tokens(ReadSource(File.ReadAllBytes(b)));
