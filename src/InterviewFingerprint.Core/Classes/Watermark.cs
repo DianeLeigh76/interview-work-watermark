@@ -12,6 +12,8 @@ public static class Watermark
 
     public static Byte[] Payload(String key, String submissionId)
     {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(submissionId);
         if (key.Length < 16)
         {
             throw new ArgumentException("Use a secret key of at least 16 characters.");
@@ -23,6 +25,13 @@ public static class Watermark
 
     public static void Mark(SKBitmap image, Byte[] payload, Double strength)
     {
+        ArgumentNullException.ThrowIfNull(image);
+        ValidatePayload(payload);
+        if (!Double.IsFinite(strength) || strength <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(strength), "Watermark strength must be finite and positive.");
+        }
+
         if (image.Width < Side || image.Height < Side)
         {
             throw new ArgumentException("Image too small.");
@@ -68,6 +77,8 @@ public static class Watermark
 
     public static (Int32 MatchingBits, Double Agreement, Double Weakest) Verify(SKBitmap image, Byte[] payload)
     {
+        ArgumentNullException.ThrowIfNull(image);
+        ValidatePayload(payload);
         EnsureOpaque(image);
         var result = VerifyAligned(image, payload, image.Width / Side, 0, 0);
         return (result.MatchingBits, result.Agreement, result.Weakest);
@@ -93,6 +104,9 @@ public static class Watermark
         out (Int32 MatchingBits, Double Agreement, Double Weakest) result,
         out Int32 offsetX, out Int32 offsetY, out Int32 observedBits)
     {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(reference);
+        ValidatePayload(payload);
         result = default;
         observedBits = 0;
         offsetX = 0;
@@ -233,6 +247,15 @@ public static class Watermark
         return observed == 0
             ? (0, 0, 0, 0)
             : (matched, agreement / observed, weakest, observed);
+    }
+
+    private static void ValidatePayload(Byte[] payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        if (payload.Length != BitCount / 8)
+        {
+            throw new ArgumentException("Watermark payload must contain exactly eight bytes.", nameof(payload));
+        }
     }
 
     private static void EnsureOpaque(SKBitmap image)
