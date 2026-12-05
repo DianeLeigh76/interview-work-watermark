@@ -85,7 +85,14 @@ internal static class Program
         EvidenceFiles.RejectLinkedAncestors(input);
         using SKBitmap image = SKBitmap.Decode(input) ?? throw new InvalidDataException("Unable to decode input image.");
         EvidenceFiles.RejectLinkedAncestors(input);
-        Watermark.Mark(image, Watermark.Payload(key, id), strength);
+        Byte[] payload = Watermark.Payload(key, id);
+        // AI: fixed missing automatic output verification.
+        // Watermark.Mark(image, Watermark.Payload(key, id), strength);
+        Watermark.Mark(image, payload, strength);
+        if (!Watermark.IsVerified(Watermark.Verify(image, payload)))
+        {
+            throw new InvalidDataException("The marked image did not pass verification. Try a different image or strength. No output was written.");
+        }
         Directory.CreateDirectory(outputDirectory);
         EvidenceFiles.RejectLinkedAncestors(outputDirectory);
         String markedDigest;
@@ -680,10 +687,12 @@ internal static class Program
         EvidenceFiles.RejectLinkedAncestors(directory);
         String temporary = Path.Combine(directory,
             "." + Path.GetFileName(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        Boolean ownsTemporary = false;
         try
         {
             using (FileStream stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                ownsTemporary = true;
                 write(stream);
                 if (maxBytes.HasValue && stream.Length > maxBytes.Value)
                 {
@@ -698,11 +707,14 @@ internal static class Program
             EvidenceFiles.RejectLinkedAncestors(directory);
             EvidenceFiles.RejectLinkedAncestors(temporary);
             File.Move(temporary, fullOutput);
+            ownsTemporary = false;
             return digest;
         }
         finally
         {
-            if (File.Exists(temporary))
+            // AI: fixed cleanup of a temporary file not created by this invocation.
+            // if (File.Exists(temporary))
+            if (ownsTemporary && File.Exists(temporary))
             {
                 File.Delete(temporary);
             }
