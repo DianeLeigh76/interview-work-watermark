@@ -1,0 +1,73 @@
+using System.Security.Cryptography;
+
+namespace InterviewFingerprint.Classes;
+
+public static class EvidenceOutput
+{
+    // Publish a completed file by renaming it within the same directory.
+    // Return the digest of the completed temporary file, not a later re-read
+    // of a published destination that another process may have changed.
+    // File.Move without overwrite preserves an existing destination.
+    public static String WriteNewFileAtomically(
+        String output, Action<FileStream> write, Int64? maxBytes = null,
+        Action<String>? validate = null)
+    {
+        String fullOutput = Path.GetFullPath(output);
+        String directory = Path.GetDirectoryName(fullOutput)!;
+        EvidenceFiles.RejectLinkedAncestors(directory);
+        String temporary = Path.Combine(directory,
+            "." + Path.GetFileName(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        Boolean ownsTemporary = false;
+        try
+        {
+            using (FileStream stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsTemporary = true;
+                write(stream);
+                if (maxBytes.HasValue && stream.Length > maxBytes.Value)
+                {
+                    throw new InvalidDataException("Output exceeds the permitted size limit.");
+                }
+
+                stream.Flush(flushToDisk: true);
+            }
+
+            EvidenceFiles.RejectLinkedAncestors(temporary);
+            validate?.Invoke(temporary);
+            EvidenceFiles.RejectLinkedAncestors(temporary);
+            String digest = HashFile(temporary);
+            EvidenceFiles.RejectLinkedAncestors(directory);
+            EvidenceFiles.RejectLinkedAncestors(temporary);
+            File.Move(temporary, fullOutput);
+            ownsTemporary = false;
+            return digest;
+        }
+        finally
+        {
+            // AI: fixed cleanup of a temporary file not created by this invocation.
+            // if (File.Exists(temporary))
+            if (ownsTemporary && File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    private static String HashFile(String path)
+    {
+        return HashFileAndLength(path).Sha256;
+    }
+
+    public static (String Sha256, Int64 Bytes) HashFileAndLength(String path)
+    {
+        using FileStream file = File.OpenRead(path);
+        Int64 lengthBefore = file.Length;
+        String digest = Convert.ToHexString(SHA256.HashData(file));
+        if (file.Position != lengthBefore || file.Length != lengthBefore)
+        {
+            throw new IOException("Evidence file changed size while being hashed: " + path);
+        }
+
+        return (digest, lengthBefore);
+    }
+}
