@@ -103,12 +103,22 @@ internal static class Program
             markedDigest = WriteNewFileAtomically(output, stream =>
             {
                 encoded.SaveTo(stream);
-            });
+            }, validate: temporary => VerifyEncodedImage(temporary, payload));
         }
         Console.WriteLine($"Marked PNG: {JsonSerializer.Serialize(output)}");
         Console.WriteLine($"SHA-256: {markedDigest}");
         Console.WriteLine("Keep the secret key private. Test verification on the delivered copy.");
         return 0;
+    }
+
+    private static void VerifyEncodedImage(String path, Byte[] payload)
+    {
+        using SKBitmap decoded = SKBitmap.Decode(path)
+            ?? throw new InvalidDataException("Unable to read the saved PNG. No output was published.");
+        if (!Watermark.IsVerified(Watermark.Verify(decoded, payload)))
+        {
+            throw new InvalidDataException("The saved PNG did not pass watermark verification. Try a different image or strength. No output was published.");
+        }
     }
 
     private static Int32 FingerprintCode(Dictionary<String, String> options)
@@ -680,7 +690,8 @@ internal static class Program
     // of a published destination that another process may have changed.
     // File.Move without overwrite preserves an existing destination.
     private static String WriteNewFileAtomically(
-        String output, Action<FileStream> write, Int64? maxBytes = null)
+        String output, Action<FileStream> write, Int64? maxBytes = null,
+        Action<String>? validate = null)
     {
         String fullOutput = Path.GetFullPath(output);
         String directory = Path.GetDirectoryName(fullOutput)!;
@@ -702,6 +713,8 @@ internal static class Program
                 stream.Flush(flushToDisk: true);
             }
 
+            EvidenceFiles.RejectLinkedAncestors(temporary);
+            validate?.Invoke(temporary);
             EvidenceFiles.RejectLinkedAncestors(temporary);
             String digest = HashFile(temporary);
             EvidenceFiles.RejectLinkedAncestors(directory);
