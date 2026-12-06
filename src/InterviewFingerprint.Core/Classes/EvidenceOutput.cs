@@ -71,9 +71,36 @@ public static class EvidenceOutput
 
     public static (String Sha256, Int64 Bytes) HashFileAndLength(String path)
     {
+        return HashFileAndLength(path, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Hashes evidence incrementally so callers can cancel large file operations.
+    /// </summary>
+    public static (String Sha256, Int64 Bytes) HashFileAndLength(
+        String path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EvidenceFiles.RejectLinkedAncestors(path);
         using FileStream file = File.OpenRead(path);
         Int64 lengthBefore = file.Length;
-        String digest = Convert.ToHexString(SHA256.HashData(file));
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Byte[] buffer = new Byte[128 * 1024];
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Int32 count = file.Read(buffer, 0, buffer.Length);
+            if (count == 0)
+            {
+                break;
+            }
+
+            hash.AppendData(buffer, 0, count);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        EvidenceFiles.RejectLinkedAncestors(path);
+        String digest = Convert.ToHexString(hash.GetHashAndReset());
         if (file.Position != lengthBefore || file.Length != lengthBefore)
         {
             throw new IOException("Evidence file changed size while being hashed: " + path);
