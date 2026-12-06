@@ -12,9 +12,21 @@ public static class EvidenceOutput
         String output, Action<FileStream> write, Int64? maxBytes = null,
         Action<String>? validate = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(output);
+        ArgumentNullException.ThrowIfNull(write);
+        if (maxBytes.HasValue && maxBytes.Value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        }
+
         String fullOutput = Path.GetFullPath(output);
         String directory = Path.GetDirectoryName(fullOutput)!;
-        EvidenceFiles.RejectLinkedAncestors(directory);
+        EvidenceFiles.RejectLinkedAncestors(fullOutput);
+        if (File.Exists(fullOutput) || Directory.Exists(fullOutput))
+        {
+            throw new IOException("The output already exists. Choose a different output filename.");
+        }
+
         String temporary = Path.Combine(directory,
             "." + Path.GetFileName(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         Boolean ownsTemporary = false;
@@ -35,12 +47,16 @@ public static class EvidenceOutput
             EvidenceFiles.RejectLinkedAncestors(temporary);
             validate?.Invoke(temporary);
             EvidenceFiles.RejectLinkedAncestors(temporary);
-            String digest = HashFile(temporary);
+            (String Sha256, Int64 Bytes) snapshot = HashFileAndLength(temporary);
+            if (maxBytes.HasValue && snapshot.Bytes > maxBytes.Value)
+            {
+                throw new InvalidDataException("Output exceeds the permitted size limit after validation.");
+            }
             EvidenceFiles.RejectLinkedAncestors(directory);
             EvidenceFiles.RejectLinkedAncestors(temporary);
             File.Move(temporary, fullOutput);
             ownsTemporary = false;
-            return digest;
+            return snapshot.Sha256;
         }
         finally
         {
@@ -51,11 +67,6 @@ public static class EvidenceOutput
                 File.Delete(temporary);
             }
         }
-    }
-
-    private static String HashFile(String path)
-    {
-        return HashFileAndLength(path).Sha256;
     }
 
     public static (String Sha256, Int64 Bytes) HashFileAndLength(String path)
