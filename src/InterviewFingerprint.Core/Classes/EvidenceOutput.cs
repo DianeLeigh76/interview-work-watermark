@@ -12,6 +12,17 @@ public static class EvidenceOutput
         String output, Action<FileStream> write, Int64? maxBytes = null,
         Action<String>? validate = null)
     {
+        return WriteNewFileAtomically(output, write, maxBytes, validate, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Cancels publication before the final move; callbacks must cooperate with cancellation themselves.
+    /// </summary>
+    public static String WriteNewFileAtomically(
+        String output, Action<FileStream> write, Int64? maxBytes,
+        Action<String>? validate, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(output);
         ArgumentNullException.ThrowIfNull(write);
         if (maxBytes.HasValue && maxBytes.Value < 0)
@@ -36,6 +47,7 @@ public static class EvidenceOutput
             {
                 ownsTemporary = true;
                 write(stream);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (maxBytes.HasValue && stream.Length > maxBytes.Value)
                 {
                     throw new InvalidDataException("Output exceeds the permitted size limit.");
@@ -45,15 +57,18 @@ public static class EvidenceOutput
             }
 
             EvidenceFiles.RejectLinkedAncestors(temporary);
+            cancellationToken.ThrowIfCancellationRequested();
             validate?.Invoke(temporary);
+            cancellationToken.ThrowIfCancellationRequested();
             EvidenceFiles.RejectLinkedAncestors(temporary);
-            (String Sha256, Int64 Bytes) snapshot = HashFileAndLength(temporary);
+            (String Sha256, Int64 Bytes) snapshot = HashFileAndLength(temporary, cancellationToken);
             if (maxBytes.HasValue && snapshot.Bytes > maxBytes.Value)
             {
                 throw new InvalidDataException("Output exceeds the permitted size limit after validation.");
             }
             EvidenceFiles.RejectLinkedAncestors(directory);
             EvidenceFiles.RejectLinkedAncestors(temporary);
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, fullOutput);
             ownsTemporary = false;
             return snapshot.Sha256;
