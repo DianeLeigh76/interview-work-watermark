@@ -10,6 +10,13 @@ public static class EvidenceFiles
 {
     public static IReadOnlyList<String> Enumerate(String root)
     {
+        return Enumerate(root, CancellationToken.None);
+    }
+
+    /// <summary>Enumerates evidence with cooperative cancellation between filesystem entries.</summary>
+    public static IReadOnlyList<String> Enumerate(String root, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         String fullRoot = Path.GetFullPath(root);
         RejectLinkedAncestors(fullRoot);
 
@@ -21,9 +28,12 @@ public static class EvidenceFiles
         pending.Push(fullRoot);
         while (pending.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             String directory = pending.Pop();
+            RejectLinkedAncestors(directory);
             foreach (String entry in Directory.EnumerateFileSystemEntries(directory))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 FileAttributes attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {
@@ -51,7 +61,9 @@ public static class EvidenceFiles
             }
         }
 
-        return files.OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        String[] ordered = files.OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+        return ordered;
     }
 
     /// <summary>
