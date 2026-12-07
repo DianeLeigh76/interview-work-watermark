@@ -147,49 +147,11 @@ internal static class Program
         return 0;
     }
 
-    private static void RequireOutputOutsideSource(String fullInput, String fullOutput)
-    {
-        String outputRelative = Path.GetRelativePath(fullInput, fullOutput);
-        if (outputRelative == "." ||
-            (outputRelative != ".." &&
-             !outputRelative.StartsWith(".." + Path.DirectorySeparatorChar, PathComparison) &&
-             !Path.IsPathRooted(outputRelative)))
-        {
-            throw new ArgumentException("Output must be outside the source directory.");
-        }
-    }
-
-    private static FileRecord[] CollectArchiveFileRecords(String fullInput)
-    {
-        return EvidenceFiles.Enumerate(fullInput)
-            .Order(StringComparer.Ordinal)
-            .Select(file =>
-            {
-                // Recheck links around hashing to narrow the replacement window.
-                EvidenceFiles.RejectLinkedAncestors(file);
-                var snapshot = HashFileAndLength(file);
-                EvidenceFiles.RejectLinkedAncestors(file);
-                return new FileRecord(EvidenceFiles.ToManifestPath(fullInput, file),
-                    snapshot.Sha256, snapshot.Bytes);
-            }).ToArray();
-    }
-
     private static String[] EnumerateManifestPaths(String root)
     {
         return EvidenceFiles.Enumerate(root)
             .Select(file => EvidenceFiles.ToManifestPath(root, file))
             .ToArray();
-    }
-
-    private static void ValidateArchiveInventory(String fullInput, FileRecord[] files)
-    {
-        HashSet<String> archivedPaths = new HashSet<String>(
-            files.Select(entry => entry.Path), StringComparer.Ordinal);
-        String[] finalArchivePaths = EnumerateManifestPaths(fullInput);
-        if (!archivedPaths.SetEquals(finalArchivePaths))
-        {
-            throw new InvalidDataException("Evidence file list changed during archive creation.");
-        }
     }
 
     private static Int32 CreateArchive(Dictionary<String, String> options)
@@ -201,36 +163,10 @@ internal static class Program
         {
             throw new ArgumentException("--in must be a directory.");
         }
-        String fullInput = Path.GetFullPath(input);
-        String fullOutput = Path.GetFullPath(output);
-        RequireOutputOutsideSource(fullInput, fullOutput);
-        // An output path through a linked parent can alias the source tree.
-        // Reject it before hashing so the manifest cannot become part of its own evidence.
-        EvidenceFiles.RejectLinkedAncestors(Path.GetDirectoryName(fullOutput)!);
-        FileRecord[] files = CollectArchiveFileRecords(fullInput);
-        if (files.Length == 0)
-        {
-            throw new InvalidDataException("Cannot archive an empty evidence directory.");
-        }
 
-        // A file added or removed while other evidence was being hashed
-        // must not silently produce a manifest missing part of the submission.
-        // This is a best-effort inventory check, not an atomic snapshot.
-        ValidateArchiveInventory(fullInput, files);
-
-        var record = new Manifest(1, id, DateTimeOffset.UtcNow, files);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullOutput)!);
-        // Recheck after creating parents: a linked directory could otherwise
-        // redirect the manifest into the evidence tree during hashing.
-        EvidenceFiles.RejectLinkedAncestors(Path.GetDirectoryName(fullOutput)!);
-        // Write a complete temporary manifest before publishing it. A failed
-        // serialization must not leave a partial file at the requested path.
-        String manifestDigest = WriteNewFileAtomically(fullOutput, stream =>
-        {
-            JsonSerializer.Serialize(stream, record, new JsonSerializerOptions { WriteIndented = true });
-        }, MaxManifestBytes);
-        Console.WriteLine($"Archived {files.Length} file hashes: {JsonSerializer.Serialize(output)}");
-        Console.WriteLine($"Manifest SHA-256: {manifestDigest}");
+        (Manifest Manifest, String Sha256) result = EvidenceArchive.Create(input, output, id);
+        Console.WriteLine($"Archived {result.Manifest.Files.Length} file hashes: {JsonSerializer.Serialize(output)}");
+        Console.WriteLine($"Manifest SHA-256: {result.Sha256}");
         Console.WriteLine("Preserve the manifest digest independently with the original files, email headers, and a trustworthy external timestamp.");
         return 0;
     }
