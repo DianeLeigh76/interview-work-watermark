@@ -1,10 +1,7 @@
 using InterviewFingerprint.Classes;
 using InterviewFingerprint.Records;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using SkiaSharp;
 
 namespace InterviewFingerprint;
@@ -12,7 +9,6 @@ namespace InterviewFingerprint;
 internal static class Program
 {
     private const Int32 PayloadBits = 64;
-    private const Int64 MaxManifestBytes = 64L * 1024 * 1024;
 
     public static Int32 Main(String[] arguments)
     {
@@ -147,13 +143,6 @@ internal static class Program
         return 0;
     }
 
-    private static String[] EnumerateManifestPaths(String root)
-    {
-        return EvidenceFiles.Enumerate(root)
-            .Select(file => EvidenceFiles.ToManifestPath(root, file))
-            .ToArray();
-    }
-
     private static Int32 CreateArchive(Dictionary<String, String> options)
     {
         String input = Required(options, "in");
@@ -186,20 +175,6 @@ internal static class Program
         return digest;
     }
 
-    private static void ValidateManifestDigest(Byte[] manifestBytes, String? expectedDigest)
-    {
-        if (expectedDigest is null)
-        {
-            return;
-        }
-
-        String actualDigest = Convert.ToHexString(SHA256.HashData(manifestBytes));
-        if (!actualDigest.Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("Manifest SHA-256 does not match the supplied digest.");
-        }
-    }
-
     private static Int32 CheckArchive(Dictionary<String, String> options)
     {
         String input = Required(options, "in");
@@ -209,129 +184,9 @@ internal static class Program
             throw new ArgumentException("--in must be an existing directory.");
         }
 
-        // Reject a linked evidence root before any manifest entry can be reported as OK.
-        EvidenceFiles.RejectLinkedAncestors(input);
-        // Reject malformed digest arguments before opening an untrusted manifest.
         String? expectedDigest = GetExpectedManifestDigest(options);
-
-        Manifest manifest = ReadValidatedManifest(manifestFile, expectedDigest);
-
-        String root = Path.GetFullPath(input);
-        // Reject case-only duplicates even on case-sensitive Unix hosts.
-        HashSet<String> expected = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
-        List<(String File, String Relative, FileRecord Record)> validated = new();
-
-        ValidateManifestEntries(root, manifest.Files, expected, validated);
-
-        // A manifest must not describe two differently cased directory names
-        // or treat the same path as both a file and a directory.
-        ValidatePortableManifestTree(validated.Select(item => item.Relative));
-
-        // Validate the complete filesystem snapshot, including extra names and
-        // links, before printing any successful verification records.
-        String[] actualPaths = EnumerateManifestPaths(root);
-
-        // Finish every hash check before printing successful records.
-        // If a later file throws an I/O or link-validation error, no
-        // earlier OK line should be mistaken for a completed verification.
-        List<(String Relative, Boolean Matches)> results = CheckRecordedFiles(validated);
-
-        // Re-enumerate after hashing. An addition, removal or link swap
-        // during a long check must not yield an apparently complete report.
-        // This remains a best-effort check, not an atomic snapshot.
-        ValidateVerificationInventory(root, actualPaths);
-
-        return ReportArchiveResults(results, actualPaths, expected, manifest.Files.Length);
-    }
-
-    private static Manifest ReadValidatedManifest(String manifestFile, String? expectedDigest)
-    {
-        // Reject linked manifest paths and hash exactly the bytes being parsed.
-        EvidenceFiles.RejectLinkedAncestors(manifestFile);
-        Byte[] manifestBytes = ReadManifestBytes(manifestFile);
-        EvidenceFiles.RejectLinkedAncestors(manifestFile);
-        ValidateManifestDigest(manifestBytes, expectedDigest);
-
-        using JsonDocument document = JsonDocument.Parse(manifestBytes);
-        RejectDuplicateJsonProperties(document.RootElement);
-        Manifest manifest = document.RootElement.Deserialize<Manifest>(
-            new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
-            ?? throw new InvalidDataException("Invalid manifest.");
-        ValidateManifestSchema(manifest);
-        return manifest;
-    }
-
-    private static void ValidateManifestSchema(Manifest manifest)
-    {
-        if (manifest.SchemaVersion != 1 || manifest.Files is null ||
-            manifest.Files.Length == 0 || String.IsNullOrWhiteSpace(manifest.SubmissionId) ||
-            manifest.RecordedUtc == default || manifest.RecordedUtc.Offset != TimeSpan.Zero)
-        {
-            throw new InvalidDataException("Unsupported or invalid manifest.");
-        }
-    }
-
-    private static void ValidateManifestEntries(
-        String root,
-        FileRecord[] entries,
-        HashSet<String> expected,
-        List<(String File, String Relative, FileRecord Record)> validated)
-    {
-        // Validate all entries before reporting any successful matches.
-        foreach (FileRecord entry in entries)
-        {
-            if (entry is null || entry.Bytes < 0 ||
-                String.IsNullOrEmpty(entry.Sha256) ||
-                entry.Sha256.Length != 64 || !entry.Sha256.All(Uri.IsHexDigit))
-            {
-                throw new InvalidDataException("Manifest contains invalid file metadata.");
-            }
-
-            String file = EvidenceFiles.Resolve(root, entry.Path);
-            String relative = EvidenceFiles.ToManifestPath(root, file);
-            if (!expected.Add(relative))
-            {
-                throw new InvalidDataException("Manifest contains duplicate file paths.");
-            }
-
-            validated.Add((file, relative, entry));
-        }
-    }
-
-    private static List<(String Relative, Boolean Matches)> CheckRecordedFiles(
-        List<(String File, String Relative, FileRecord Record)> validated)
-    {
-        List<(String Relative, Boolean Matches)> results = new();
-        foreach (var item in validated)
-        {
-            // Reject dangling links as unsafe evidence, not merely missing files.
-            EvidenceFiles.RejectLinkedAncestors(item.File);
-            Boolean matches = false;
-            if (File.Exists(item.File))
-            {
-                var snapshot = HashFileAndLength(item.File);
-                EvidenceFiles.RejectLinkedAncestors(item.File);
-                matches = snapshot.Bytes == item.Record.Bytes &&
-                    snapshot.Sha256.Equals(item.Record.Sha256, StringComparison.OrdinalIgnoreCase);
-            }
-
-            results.Add((item.Relative, matches));
-        }
-
-        return results;
-    }
-
-    private static void ValidateVerificationInventory(String root, String[] actualPaths)
-    {
-        StringComparer pathComparer = OperatingSystem.IsWindows()
-            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        HashSet<String> initialPaths = new HashSet<String>(actualPaths, pathComparer);
-        HashSet<String> finalPaths = new HashSet<String>(
-            EnumerateManifestPaths(root), pathComparer);
-        if (!initialPaths.SetEquals(finalPaths))
-        {
-            throw new InvalidDataException("Evidence file list changed during verification.");
-        }
+        var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest);
+        return ReportArchiveResults(result.Manifest, result.Matching, result.Unexpected);
     }
 
     private static Int32 VerifyImage(Dictionary<String, String> options)
@@ -414,128 +269,24 @@ internal static class Program
     }
 
     private static Int32 ReportArchiveResults(
-        List<(String Relative, Boolean Matches)> results,
-        String[] actualPaths,
-        HashSet<String> expected,
-        Int32 recordedFileCount)
+        Manifest manifest, String[] matching, String[] unexpected)
     {
-        Int32 matched = 0;
-        Int32 errors = 0;
-        foreach (var result in results)
+        StringComparer comparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        HashSet<String> matchedPaths = new HashSet<String>(matching, comparer);
+        foreach (FileRecord record in manifest.Files)
         {
-            Console.WriteLine($"{(result.Matches ? "OK" : "CHANGED/MISSING")} {JsonSerializer.Serialize(result.Relative)}");
-            if (result.Matches)
-            {
-                matched++;
-            }
-            else
-            {
-                errors++;
-            }
+            Boolean matches = matchedPaths.Contains(record.Path);
+            Console.WriteLine($"{(matches ? "OK" : "CHANGED/MISSING")} {JsonSerializer.Serialize(record.Path)}");
         }
 
-        Int32 extras = 0;
-        foreach (String relative in actualPaths)
+        foreach (String relative in unexpected)
         {
-            if (!expected.Contains(relative))
-            {
-                Console.WriteLine($"EXTRA {JsonSerializer.Serialize(relative)}");
-                extras++;
-            }
+            Console.WriteLine($"EXTRA {JsonSerializer.Serialize(relative)}");
         }
 
-        Console.WriteLine($"{matched}/{recordedFileCount} match; {extras} unrecorded files");
-        return errors == 0 && extras == 0 ? 0 : 1;
-    }
-
-    private static void ValidatePortableManifestTree(IEnumerable<String> paths)
-    {
-        Dictionary<String, String> names = new Dictionary<String, String>(StringComparer.OrdinalIgnoreCase);
-        HashSet<String> files = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
-        HashSet<String> directories = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
-        foreach (String path in paths)
-        {
-            String[] segments = path.Split('/');
-            String prefix = String.Empty;
-            for (Int32 index = 0; index < segments.Length; index++)
-            {
-                prefix = index == 0 ? segments[index] : prefix + "/" + segments[index];
-                // Use normalized keys for every prefix, not only complete filenames:
-                // decomposed/composed Unicode directory names may collapse on restore.
-                String portableKey = prefix.Normalize(NormalizationForm.FormC);
-                ValidatePortablePathPrefix(names, files, directories, portableKey, prefix,
-                    index < segments.Length - 1);
-            }
-        }
-    }
-
-    private static void ValidatePortablePathPrefix(
-        Dictionary<String, String> names,
-        HashSet<String> files,
-        HashSet<String> directories,
-        String portableKey,
-        String prefix,
-        Boolean isDirectory)
-    {
-        if (names.TryGetValue(portableKey, out String? existing) &&
-            !String.Equals(existing, prefix, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "Manifest contains case-colliding path segments or Unicode-normalization equivalents.");
-        }
-
-        names.TryAdd(portableKey, prefix);
-
-        if (isDirectory)
-        {
-            if (files.Contains(portableKey))
-            {
-                throw new InvalidDataException("Manifest path is both a file and a directory.");
-            }
-
-            directories.Add(portableKey);
-            return;
-        }
-
-        if (directories.Contains(portableKey))
-        {
-            throw new InvalidDataException("Manifest path is both a file and a directory.");
-        }
-
-        files.Add(portableKey);
-    }
-
-    // Duplicate JSON keys can be interpreted differently by different parsers.
-    // Reject them at every level before trusting any evidence metadata.
-    private static void RejectDuplicateJsonProperties(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            RejectDuplicateObjectProperties(element);
-            return;
-        }
-
-        if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement item in element.EnumerateArray())
-            {
-                RejectDuplicateJsonProperties(item);
-            }
-        }
-    }
-
-    private static void RejectDuplicateObjectProperties(JsonElement element)
-    {
-        HashSet<String> names = new HashSet<String>(StringComparer.Ordinal);
-        foreach (JsonProperty property in element.EnumerateObject())
-        {
-            if (!names.Add(property.Name))
-            {
-                throw new InvalidDataException("Manifest contains duplicate JSON property names.");
-            }
-
-            RejectDuplicateJsonProperties(property.Value);
-        }
+        Console.WriteLine($"{matching.Length}/{manifest.Files.Length} match; {unexpected.Length} unrecorded files");
+        return matching.Length == manifest.Files.Length && unexpected.Length == 0 ? 0 : 1;
     }
 
     private static Int32 ReportVerification(
@@ -628,30 +379,6 @@ internal static class Program
         return EvidenceOutput.WriteNewFileAtomically(output, write, maxBytes, validate);
     }
 
-    // Read at most 64 MiB, including if the file grows while it is being read.
-    // Hashing and parsing will use this same bounded byte snapshot.
-    private static Byte[] ReadManifestBytes(String path)
-    {
-        using FileStream stream = File.OpenRead(path);
-        if (stream.Length > MaxManifestBytes)
-        {
-            throw new InvalidDataException("Manifest exceeds the 64 MiB size limit.");
-        }
-
-        Byte[] bytes = new Byte[(Int32)stream.Length];
-        stream.ReadExactly(bytes);
-        if (stream.ReadByte() != -1)
-        {
-            throw new InvalidDataException("Manifest changed length while being read.");
-        }
-
-        return bytes;
-    }
-
-    private static (String Sha256, Int64 Bytes) HashFileAndLength(String path)
-    {
-        return EvidenceOutput.HashFileAndLength(path);
-    }
     private static String Secret()
     {
         String? secret = Environment.GetEnvironmentVariable("IFP_SECRET");
