@@ -98,12 +98,12 @@ public static class EvidenceArchive
 
         String root = Path.GetFullPath(input);
         EvidenceFiles.RejectLinkedAncestors(root);
-        Manifest manifest = ReadValidatedManifest(manifestFile, expectedDigest);
+        Manifest manifest = ReadValidatedManifest(manifestFile, expectedDigest, cancellationToken);
         StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         HashSet<String> expected = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
         List<(String File, String Relative, FileRecord Record)> validated = new();
-        ValidateManifestEntries(root, manifest.Files, expected, validated);
-        ValidatePortableManifestTree(validated.Select(item => item.Relative));
+        ValidateManifestEntries(root, manifest.Files, expected, validated, cancellationToken);
+        ValidatePortableManifestTree(validated.Select(item => item.Relative), cancellationToken);
         String[] actual = EvidenceFiles.Enumerate(root, cancellationToken)
             .Select(file => EvidenceFiles.ToManifestPath(root, file)).ToArray();
         List<String> matching = new();
@@ -138,20 +138,22 @@ public static class EvidenceArchive
             actual.Where(path => !recorded.Contains(path)).ToArray());
     }
 
-    private static Manifest ReadValidatedManifest(String manifestFile, String? expectedDigest)
+    private static Manifest ReadValidatedManifest(String manifestFile, String? expectedDigest, CancellationToken cancellationToken)
     {
         // Reject linked manifest paths and hash exactly the bytes being parsed.
         EvidenceFiles.RejectLinkedAncestors(manifestFile);
-        Byte[] manifestBytes = ReadManifestBytes(manifestFile);
+        Byte[] manifestBytes = ReadManifestBytes(manifestFile, cancellationToken);
         EvidenceFiles.RejectLinkedAncestors(manifestFile);
         ValidateManifestDigest(manifestBytes, expectedDigest);
 
+        cancellationToken.ThrowIfCancellationRequested();
         using JsonDocument document = JsonDocument.Parse(manifestBytes);
-        RejectDuplicateJsonProperties(document.RootElement);
+        RejectDuplicateJsonProperties(document.RootElement, cancellationToken);
         Manifest manifest = document.RootElement.Deserialize<Manifest>(
             new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
             ?? throw new InvalidDataException("Invalid manifest.");
         ValidateManifestSchema(manifest);
+        cancellationToken.ThrowIfCancellationRequested();
         return manifest;
     }
 
@@ -183,11 +185,13 @@ public static class EvidenceArchive
         String root,
         FileRecord[] entries,
         HashSet<String> expected,
-        List<(String File, String Relative, FileRecord Record)> validated)
+        List<(String File, String Relative, FileRecord Record)> validated,
+        CancellationToken cancellationToken)
     {
         // Validate all entries before reporting any successful matches.
         foreach (FileRecord entry in entries)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (entry is null || entry.Bytes < 0 ||
                 String.IsNullOrEmpty(entry.Sha256) ||
                 entry.Sha256.Length != 64 || !entry.Sha256.All(Uri.IsHexDigit))
@@ -206,13 +210,14 @@ public static class EvidenceArchive
         }
     }
 
-    private static void ValidatePortableManifestTree(IEnumerable<String> paths)
+    private static void ValidatePortableManifestTree(IEnumerable<String> paths, CancellationToken cancellationToken)
     {
         Dictionary<String, String> names = new Dictionary<String, String>(StringComparer.OrdinalIgnoreCase);
         HashSet<String> files = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
         HashSet<String> directories = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
         foreach (String path in paths)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             String[] segments = path.Split('/');
             String prefix = String.Empty;
             for (Int32 index = 0; index < segments.Length; index++)
@@ -263,11 +268,12 @@ public static class EvidenceArchive
         files.Add(portableKey);
     }
 
-    private static void RejectDuplicateJsonProperties(JsonElement element)
+    private static void RejectDuplicateJsonProperties(JsonElement element, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (element.ValueKind == JsonValueKind.Object)
         {
-            RejectDuplicateObjectProperties(element);
+            RejectDuplicateObjectProperties(element, cancellationToken);
             return;
         }
 
@@ -275,12 +281,12 @@ public static class EvidenceArchive
         {
             foreach (JsonElement item in element.EnumerateArray())
             {
-                RejectDuplicateJsonProperties(item);
+                RejectDuplicateJsonProperties(item, cancellationToken);
             }
         }
     }
 
-    private static void RejectDuplicateObjectProperties(JsonElement element)
+    private static void RejectDuplicateObjectProperties(JsonElement element, CancellationToken cancellationToken)
     {
         HashSet<String> names = new HashSet<String>(StringComparer.Ordinal);
         foreach (JsonProperty property in element.EnumerateObject())
@@ -290,12 +296,13 @@ public static class EvidenceArchive
                 throw new InvalidDataException("Manifest contains duplicate JSON property names.");
             }
 
-            RejectDuplicateJsonProperties(property.Value);
+            RejectDuplicateJsonProperties(property.Value, cancellationToken);
         }
     }
 
-    private static Byte[] ReadManifestBytes(String path)
+    private static Byte[] ReadManifestBytes(String path, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using FileStream stream = File.OpenRead(path);
         if (stream.Length > MaxManifestBytes)
         {
@@ -303,7 +310,16 @@ public static class EvidenceArchive
         }
 
         Byte[] bytes = new Byte[(Int32)stream.Length];
-        stream.ReadExactly(bytes);
+        Int32 offset = 0;
+        while (offset < bytes.Length)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Int32 count = Math.Min(128 * 1024, bytes.Length - offset);
+            stream.ReadExactly(bytes.AsSpan(offset, count));
+            offset += count;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         if (stream.ReadByte() != -1)
         {
             throw new InvalidDataException("Manifest changed length while being read.");
