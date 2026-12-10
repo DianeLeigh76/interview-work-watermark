@@ -36,6 +36,7 @@ public static class EvidenceArchive
             throw new InvalidDataException("Evidence file list changed during archive creation.");
         }
 
+        ValidatePortableManifestTree(records.Select(record => record.Path), cancellationToken);
         Manifest manifest = new Manifest(1, submissionId, DateTimeOffset.UtcNow, records);
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
