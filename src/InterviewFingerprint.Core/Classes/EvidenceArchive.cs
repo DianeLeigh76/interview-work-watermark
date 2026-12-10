@@ -88,6 +88,13 @@ public static class EvidenceArchive
         String input, String manifestFile, String? expectedDigest = null,
         CancellationToken cancellationToken = default)
     {
+        return Verify(input, manifestFile, expectedDigest, cancellationToken, null);
+    }
+
+    public static (Manifest Manifest, String[] Matching, String[] Changed, String[] Missing, String[] Unexpected) Verify(
+        String input, String manifestFile, String? expectedDigest,
+        CancellationToken cancellationToken, IProgress<Int32>? completedFiles)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(input);
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestFile);
@@ -109,6 +116,7 @@ public static class EvidenceArchive
         List<String> matching = new();
         List<String> changed = new();
         List<String> missing = new();
+        Int32 completed = 0;
         foreach (var item in validated)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -116,6 +124,7 @@ public static class EvidenceArchive
             if (!File.Exists(item.File))
             {
                 missing.Add(item.Relative);
+                completedFiles?.Report(++completed);
                 continue;
             }
 
@@ -123,6 +132,7 @@ public static class EvidenceArchive
             Boolean matches = snapshot.Bytes == item.Record.Bytes &&
                 snapshot.Sha256.Equals(item.Record.Sha256, StringComparison.OrdinalIgnoreCase);
             (matches ? matching : changed).Add(item.Relative);
+            completedFiles?.Report(++completed);
         }
 
         HashSet<String> final = new HashSet<String>(EvidenceFiles.Enumerate(root, cancellationToken)
