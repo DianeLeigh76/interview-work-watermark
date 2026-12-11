@@ -185,8 +185,27 @@ internal static class Program
         }
 
         String? expectedDigest = GetExpectedManifestDigest(options);
-        var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest);
-        return ReportArchiveResults(result.Manifest, result.Matching, result.Unexpected);
+        using CancellationTokenSource cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancelHandler = (_, eventArguments) =>
+        {
+            eventArguments.Cancel = true;
+            cancellation.Cancel();
+        };
+        Console.CancelKeyPress += cancelHandler;
+        try
+        {
+            var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest, cancellation.Token);
+            return ReportArchiveResults(result.Manifest, result.Matching, result.Unexpected);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("Archive verification cancelled. No evidence files were modified.");
+            return 2;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancelHandler;
+        }
     }
 
     private static Int32 VerifyImage(Dictionary<String, String> options)
