@@ -137,9 +137,9 @@ public static class EvidenceArchive
             completedFiles?.Report(++completed);
         }
 
-        HashSet<String> final = new HashSet<String>(EvidenceFiles.Enumerate(root, cancellationToken)
-            .Select(file => EvidenceFiles.ToManifestPath(root, file)), comparer);
-        if (!final.SetEquals(actual))
+        String[] final = EvidenceFiles.Enumerate(root, cancellationToken)
+            .Select(file => EvidenceFiles.ToManifestPath(root, file)).ToArray();
+        if (!final.SequenceEqual(actual, StringComparer.Ordinal))
         {
             throw new InvalidDataException("Evidence file list changed during verification.");
         }
