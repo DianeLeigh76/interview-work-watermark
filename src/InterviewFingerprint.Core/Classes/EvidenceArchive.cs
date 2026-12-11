@@ -114,6 +114,7 @@ public static class EvidenceArchive
         ValidatePortableManifestTree(validated.Select(item => item.Relative), cancellationToken);
         String[] actual = EvidenceFiles.Enumerate(root, cancellationToken)
             .Select(file => EvidenceFiles.ToManifestPath(root, file)).ToArray();
+        HashSet<String> actualPaths = new HashSet<String>(actual, comparer);
         List<String> matching = new();
         List<String> changed = new();
         List<String> missing = new();
@@ -122,7 +123,7 @@ public static class EvidenceArchive
         {
             cancellationToken.ThrowIfCancellationRequested();
             EvidenceFiles.RejectLinkedAncestors(item.File);
-            if (!File.Exists(item.File))
+            if (!actualPaths.Contains(item.Relative) || !File.Exists(item.File))
             {
                 missing.Add(item.Relative);
                 completedFiles?.Report(++completed);
