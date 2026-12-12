@@ -47,7 +47,8 @@ public static class EvidenceArchive
         };
         String digest = EvidenceOutput.WriteNewFileAtomically(destination,
             stream => JsonSerializer.Serialize(stream, manifest, options),
-            MaxManifestBytes, null, cancellationToken);
+            MaxManifestBytes, temporary => ReadValidatedManifest(temporary, null, cancellationToken),
+            cancellationToken);
         return (manifest, digest);
     }
 
