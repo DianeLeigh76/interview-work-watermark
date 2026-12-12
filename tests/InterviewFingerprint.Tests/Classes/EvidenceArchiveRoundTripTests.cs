@@ -49,4 +49,40 @@ public sealed class EvidenceArchiveRoundTripTests
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void VerifyRejectsIncorrectDigestAndHonorsCancellation()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        String cancelledPath = Path.Combine(workspace, "cancelled.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            String evidencePath = Path.Combine(root, "sample.txt");
+            File.WriteAllText(evidencePath, "synthetic evidence");
+            var archive = EvidenceArchive.Create(root, manifestPath, "synthetic-test");
+            Byte[] originalManifest = File.ReadAllBytes(manifestPath);
+            String wrongDigest = (archive.Sha256[0] == '0' ? "1" : "0") + archive.Sha256[1..];
+
+            Assert.Throws<InvalidDataException>(() =>
+                EvidenceArchive.Verify(root, manifestPath, wrongDigest));
+
+            using CancellationTokenSource cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            Assert.ThrowsAny<OperationCanceledException>(() =>
+                EvidenceArchive.Verify(root, manifestPath, archive.Sha256, cancellation.Token));
+            Assert.ThrowsAny<OperationCanceledException>(() =>
+                EvidenceArchive.Create(root, cancelledPath, "cancelled-test", cancellation.Token));
+
+            Assert.False(File.Exists(cancelledPath));
+            Assert.Equal(originalManifest, File.ReadAllBytes(manifestPath));
+            Assert.Equal("synthetic evidence", File.ReadAllText(evidencePath));
+        }
+        finally
+        {
+            Directory.Delete(workspace, true);
+        }
+    }
 }
