@@ -153,11 +153,30 @@ internal static class Program
             throw new ArgumentException("--in must be a directory.");
         }
 
-        (Manifest Manifest, String Sha256) result = EvidenceArchive.Create(input, output, id);
-        Console.WriteLine($"Archived {result.Manifest.Files.Length} file hashes: {JsonSerializer.Serialize(output)}");
-        Console.WriteLine($"Manifest SHA-256: {result.Sha256}");
-        Console.WriteLine("Preserve the manifest digest independently with the original files, email headers, and a trustworthy external timestamp.");
-        return 0;
+        using CancellationTokenSource cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancelHandler = (_, eventArguments) =>
+        {
+            eventArguments.Cancel = true;
+            cancellation.Cancel();
+        };
+        Console.CancelKeyPress += cancelHandler;
+        try
+        {
+            (Manifest Manifest, String Sha256) result = EvidenceArchive.Create(input, output, id, cancellation.Token);
+            Console.WriteLine($"Archived {result.Manifest.Files.Length} file hashes: {JsonSerializer.Serialize(output)}");
+            Console.WriteLine($"Manifest SHA-256: {result.Sha256}");
+            Console.WriteLine("Preserve the manifest digest independently with the original files, email headers, and a trustworthy external timestamp.");
+            return 0;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("Archive creation cancelled. No evidence files were modified.");
+            return 2;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancelHandler;
+        }
     }
 
     private static String? GetExpectedManifestDigest(Dictionary<String, String> options)
