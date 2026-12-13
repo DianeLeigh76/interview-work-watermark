@@ -85,4 +85,33 @@ public sealed class EvidenceArchiveRoundTripTests
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void VerifyRejectsManifestChangedAfterCreation()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            String evidencePath = Path.Combine(root, "sample.txt");
+            File.WriteAllText(evidencePath, "original");
+            var archive = EvidenceArchive.Create(root, manifestPath, "digest-test");
+            File.AppendAllText(manifestPath, " ");
+            Byte[] modifiedManifest = File.ReadAllBytes(manifestPath);
+
+            Assert.Throws<InvalidDataException>(() =>
+                EvidenceArchive.Verify(root, manifestPath, archive.Sha256));
+
+            var result = EvidenceArchive.Verify(root, manifestPath);
+            Assert.Equal(new String[] { "sample.txt" }, result.Matching);
+            Assert.Equal(modifiedManifest, File.ReadAllBytes(manifestPath));
+            Assert.Equal("original", File.ReadAllText(evidencePath));
+        }
+        finally
+        {
+            Directory.Delete(workspace, true);
+        }
+    }
 }
