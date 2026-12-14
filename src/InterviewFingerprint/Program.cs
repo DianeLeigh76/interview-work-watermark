@@ -214,6 +214,11 @@ internal static class Program
         try
         {
             var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest, cancellation.Token);
+            if (expectedDigest is null)
+            {
+                Console.Error.WriteLine("No independently recorded manifest digest was supplied. File matches do not establish manifest authenticity.");
+            }
+
             return ReportArchiveResults(result.Manifest, result.Matching, result.Unexpected);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
