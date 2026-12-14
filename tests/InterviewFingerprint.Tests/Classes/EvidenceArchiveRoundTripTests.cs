@@ -114,4 +114,36 @@ public sealed class EvidenceArchiveRoundTripTests
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void VerifyRejectsCaseCollidingManifestPaths()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            String evidencePath = Path.Combine(root, "sample.txt");
+            File.WriteAllText(evidencePath, "original");
+            EvidenceArchive.Create(root, manifestPath, "collision-test");
+            String original = File.ReadAllText(manifestPath);
+            var document = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+            var files = document["Files"]!.AsArray();
+            var duplicate = files[0]!.DeepClone();
+            duplicate["Path"] = "SAMPLE.txt";
+            files.Add(duplicate);
+            File.WriteAllText(manifestPath, document.ToJsonString());
+            Byte[] modified = File.ReadAllBytes(manifestPath);
+
+            Assert.Throws<InvalidDataException>(() =>
+                EvidenceArchive.Verify(root, manifestPath));
+            Assert.Equal(modified, File.ReadAllBytes(manifestPath));
+            Assert.Equal("original", File.ReadAllText(evidencePath));
+        }
+        finally
+        {
+            Directory.Delete(workspace, true);
+        }
+    }
 }
