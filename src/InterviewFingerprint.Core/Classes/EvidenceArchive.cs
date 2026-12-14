@@ -47,7 +47,7 @@ public static class EvidenceArchive
         };
         String digest = EvidenceOutput.WriteNewFileAtomically(destination,
             stream => JsonSerializer.Serialize(stream, manifest, options),
-            MaxManifestBytes, temporary => ReadValidatedManifest(temporary, null, cancellationToken),
+            MaxManifestBytes, temporary => ValidateGeneratedManifest(temporary, manifest, cancellationToken),
             cancellationToken);
         return (manifest, digest);
     }
@@ -168,6 +168,32 @@ public static class EvidenceArchive
         ValidateManifestSchema(manifest);
         cancellationToken.ThrowIfCancellationRequested();
         return manifest;
+    }
+
+    private static void ValidateGeneratedManifest(String path, Manifest expected, CancellationToken cancellationToken)
+    {
+        Manifest actual = ReadValidatedManifest(path, null, cancellationToken);
+        if (actual.SchemaVersion != expected.SchemaVersion ||
+            !String.Equals(actual.SubmissionId, expected.SubmissionId, StringComparison.Ordinal) ||
+            actual.RecordedUtc != expected.RecordedUtc ||
+            actual.Files.Length != expected.Files.Length)
+        {
+            throw new InvalidDataException("Generated manifest does not match the collected evidence.");
+        }
+
+        for (Int32 index = 0; index < expected.Files.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            FileRecord original = expected.Files[index];
+            FileRecord generated = actual.Files[index];
+            if (generated is null ||
+                !String.Equals(original.Path, generated.Path, StringComparison.Ordinal) ||
+                !String.Equals(original.Sha256, generated.Sha256, StringComparison.Ordinal) ||
+                original.Bytes != generated.Bytes)
+            {
+                throw new InvalidDataException("Generated manifest contains unexpected file metadata.");
+            }
+        }
     }
 
     private static void ValidateManifestDigest(Byte[] manifestBytes, String? expectedDigest)
