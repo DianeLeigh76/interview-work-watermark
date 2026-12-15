@@ -146,4 +146,28 @@ public sealed class EvidenceArchiveRoundTripTests
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void CreateRejectsOutputInsideEvidenceDirectory()
+    {
+        String root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            String evidencePath = Path.Combine(root, "sample.txt");
+            String outputPath = Path.Combine(root, "new-folder", "manifest.json");
+            File.WriteAllText(evidencePath, "original");
+
+            Assert.Throws<ArgumentException>(() =>
+                EvidenceArchive.Create(root, outputPath, "destination-test"));
+
+            Assert.False(Directory.Exists(Path.GetDirectoryName(outputPath)!));
+            Assert.Equal("original", File.ReadAllText(evidencePath));
+            Assert.Single(Directory.GetFileSystemEntries(root));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }
