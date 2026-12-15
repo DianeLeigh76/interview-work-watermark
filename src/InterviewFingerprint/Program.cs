@@ -219,6 +219,20 @@ internal static class Program
                 Console.Error.WriteLine("No independently recorded manifest digest was supplied. File matches do not establish manifest authenticity.");
             }
 
+            if (result.Changed.Length > 0 || result.Missing.Length > 0)
+            {
+                Console.Error.WriteLine($"Evidence differences: {result.Changed.Length} changed, {result.Missing.Length} missing.");
+                foreach (String relative in result.Changed)
+                {
+                    Console.Error.WriteLine($"Changed: {JsonSerializer.Serialize(relative)}");
+                }
+
+                foreach (String relative in result.Missing)
+                {
+                    Console.Error.WriteLine($"Missing: {JsonSerializer.Serialize(relative)}");
+                }
+            }
+
             return ReportArchiveResults(result.Manifest, result.Matching, result.Unexpected);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
