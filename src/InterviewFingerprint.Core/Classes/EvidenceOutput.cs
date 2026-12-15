@@ -99,6 +99,7 @@ public static class EvidenceOutput
         EvidenceFiles.RejectLinkedAncestors(path);
         using FileStream file = File.OpenRead(path);
         Int64 lengthBefore = file.Length;
+        DateTime lastWriteBefore = File.GetLastWriteTimeUtc(path);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Byte[] buffer = new Byte[128 * 1024];
         while (true)
@@ -119,6 +120,11 @@ public static class EvidenceOutput
         if (file.Position != lengthBefore || file.Length != lengthBefore)
         {
             throw new IOException("Evidence file changed size while being hashed: " + path);
+        }
+
+        if (File.GetLastWriteTimeUtc(path) != lastWriteBefore)
+        {
+            throw new IOException("Evidence file was modified while being hashed: " + path);
         }
 
         return (digest, lengthBefore);
