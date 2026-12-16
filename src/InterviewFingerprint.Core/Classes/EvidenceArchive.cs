@@ -348,6 +348,7 @@ public static class EvidenceArchive
             throw new InvalidDataException("Manifest exceeds the 64 MiB size limit.");
         }
 
+        DateTime lastWriteBefore = File.GetLastWriteTimeUtc(path);
         Byte[] bytes = new Byte[(Int32)stream.Length];
         Int32 offset = 0;
         while (offset < bytes.Length)
@@ -359,9 +360,14 @@ public static class EvidenceArchive
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (stream.ReadByte() != -1)
+        if (stream.ReadByte() != -1 || stream.Length != bytes.Length)
         {
             throw new InvalidDataException("Manifest changed length while being read.");
+        }
+
+        if (File.GetLastWriteTimeUtc(path) != lastWriteBefore)
+        {
+            throw new InvalidDataException("Manifest was modified while being read.");
         }
 
         return bytes;
