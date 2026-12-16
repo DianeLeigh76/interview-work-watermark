@@ -162,7 +162,8 @@ internal static class Program
         Console.CancelKeyPress += cancelHandler;
         try
         {
-            (Manifest Manifest, String Sha256) result = EvidenceArchive.Create(input, output, id, cancellation.Token);
+            IProgress<Int32>? progress = ConsoleArchiveProgress.Start("Creating file record", "files recorded");
+            (Manifest Manifest, String Sha256) result = EvidenceArchive.Create(input, output, id, cancellation.Token, progress);
             Console.WriteLine($"Archived {result.Manifest.Files.Length} file hashes: {JsonSerializer.Serialize(output)}");
             Console.WriteLine($"Manifest SHA-256: {result.Sha256}");
             Console.WriteLine("Preserve the manifest digest independently with the original files, email headers, and a trustworthy external timestamp.");
@@ -213,7 +214,8 @@ internal static class Program
         Console.CancelKeyPress += cancelHandler;
         try
         {
-            var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest, cancellation.Token);
+            IProgress<Int32>? progress = ConsoleArchiveProgress.Start("Checking file record", "recorded entries checked");
+            var result = EvidenceArchive.Verify(input, manifestFile, expectedDigest, cancellation.Token, progress);
             if (expectedDigest is null)
             {
                 Console.Error.WriteLine("No independently recorded manifest digest was supplied. File matches do not establish manifest authenticity.");
