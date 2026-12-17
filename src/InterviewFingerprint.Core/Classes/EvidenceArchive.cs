@@ -343,13 +343,14 @@ public static class EvidenceArchive
     {
         cancellationToken.ThrowIfCancellationRequested();
         using FileStream stream = File.OpenRead(path);
-        if (stream.Length > MaxManifestBytes)
+        Int64 initialLength = stream.Length;
+        if (initialLength > MaxManifestBytes)
         {
             throw new InvalidDataException("Manifest exceeds the 64 MiB size limit.");
         }
 
         DateTime lastWriteBefore = File.GetLastWriteTimeUtc(path);
-        Byte[] bytes = new Byte[(Int32)stream.Length];
+        Byte[] bytes = new Byte[(Int32)initialLength];
         Int32 offset = 0;
         while (offset < bytes.Length)
         {
