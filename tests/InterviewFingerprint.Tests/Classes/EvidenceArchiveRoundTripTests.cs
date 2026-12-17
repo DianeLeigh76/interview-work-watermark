@@ -3,8 +3,15 @@ using Xunit;
 
 namespace InterviewFingerprint.Tests.Classes;
 
-public sealed class EvidenceArchiveRoundTripTests
+public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
 {
+    private Action<Int32>? progressCallback;
+
+    void IProgress<Int32>.Report(Int32 completed)
+    {
+        progressCallback?.Invoke(completed);
+    }
+
     [Fact]
     public void VerifyClassifiesEvidenceWithoutModifyingOriginals()
     {
@@ -168,6 +175,40 @@ public sealed class EvidenceArchiveRoundTripTests
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void CreateCancelsAfterFirstRecordedFileWithoutPublishingManifest()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "first.txt"), "first");
+            File.WriteAllText(Path.Combine(root, "second.txt"), "second");
+            using CancellationTokenSource cancellation = new CancellationTokenSource();
+            Int32 reported = 0;
+            progressCallback = completed =>
+            {
+                reported = completed;
+                cancellation.Cancel();
+            };
+
+            Assert.ThrowsAny<OperationCanceledException>(() =>
+                EvidenceArchive.Create(root, manifestPath, "active-cancellation", cancellation.Token, this));
+
+            Assert.Equal(1, reported);
+            Assert.False(File.Exists(manifestPath));
+            Assert.Single(Directory.GetFileSystemEntries(workspace));
+            Assert.Equal("first", File.ReadAllText(Path.Combine(root, "first.txt")));
+            Assert.Equal("second", File.ReadAllText(Path.Combine(root, "second.txt")));
+        }
+        finally
+        {
+            Directory.Delete(workspace, true);
         }
     }
 }
