@@ -16,7 +16,7 @@ internal sealed class ConsoleArchiveProgress : IProgress<Int32>
 
     public static IProgress<Int32>? Start(String operation, String description)
     {
-        if (Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected)
+        if (Console.IsInputRedirected || Console.IsErrorRedirected)
         {
             return null;
         }
