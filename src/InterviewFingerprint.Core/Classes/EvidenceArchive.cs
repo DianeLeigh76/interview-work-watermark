@@ -52,6 +52,17 @@ public static class EvidenceArchive
         return (manifest, digest);
     }
 
+    /// <summary>Creates a manifest and returns a named result for application workflows.</summary>
+    public static ArchiveCreationResult CreateWithResult(
+        String input, String output, String submissionId,
+        CancellationToken cancellationToken = default,
+        IProgress<Int32>? completedFiles = null)
+    {
+        (Manifest Manifest, String Sha256) result = Create(input, output, submissionId,
+            cancellationToken, completedFiles);
+        return new ArchiveCreationResult(result.Manifest, result.Sha256);
+    }
+
     private static FileRecord[] CollectRecords(String root, IReadOnlyList<String> inventory,
         CancellationToken cancellationToken, IProgress<Int32>? completedFiles)
     {
