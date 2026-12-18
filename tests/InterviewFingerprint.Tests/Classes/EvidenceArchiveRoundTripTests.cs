@@ -211,4 +211,42 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void VerifyCancelsAfterFirstEntryWithoutChangingEvidence()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "first.txt"), "first");
+            File.WriteAllText(Path.Combine(root, "second.txt"), "second");
+            var archive = EvidenceArchive.Create(root, manifestPath, "verify-cancellation");
+            Byte[] originalManifest = File.ReadAllBytes(manifestPath);
+            using CancellationTokenSource cancellation = new CancellationTokenSource();
+            Int32 reported = 0;
+            progressCallback = completed =>
+            {
+                reported = completed;
+                cancellation.Cancel();
+            };
+
+            Assert.ThrowsAny<OperationCanceledException>(() =>
+                EvidenceArchive.Verify(root, manifestPath, archive.Sha256, cancellation.Token, this));
+
+            Assert.Equal(1, reported);
+            Assert.Equal(originalManifest, File.ReadAllBytes(manifestPath));
+            Assert.Equal("first", File.ReadAllText(Path.Combine(root, "first.txt")));
+            Assert.Equal("second", File.ReadAllText(Path.Combine(root, "second.txt")));
+            Assert.Equal(2, Directory.GetFileSystemEntries(root).Length);
+            Assert.Equal(2, Directory.GetFileSystemEntries(workspace).Length);
+        }
+        finally
+        {
+            progressCallback = null;
+            Directory.Delete(workspace, true);
+        }
+    }
 }
