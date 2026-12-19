@@ -19,6 +19,12 @@ internal static class InteractiveMenu
                 continue;
             }
 
+            if ((selection.Trim() is "1" or "2") && !HasImageSecret())
+            {
+                ShowImageSecretGuidance();
+                continue;
+            }
+
             String[]? arguments = ChooseOperation(selection.Trim());
 
             if (arguments is null)
@@ -145,10 +151,15 @@ internal static class InteractiveMenu
         return arguments.ToArray();
     }
 
-    private static void ShowImageSecretGuidance()
+    private static Boolean HasImageSecret()
     {
         String? secret = Environment.GetEnvironmentVariable("IFP_SECRET");
-        if (String.IsNullOrWhiteSpace(secret) || secret.Length < 16)
+        return !String.IsNullOrWhiteSpace(secret) && secret.Length >= 16;
+    }
+
+    private static void ShowImageSecretGuidance()
+    {
+        if (!HasImageSecret())
         {
             Console.WriteLine("A private image-marking secret is not configured.");
             Console.WriteLine("Before using image marking or checking, set IFP_SECRET to a private value");
