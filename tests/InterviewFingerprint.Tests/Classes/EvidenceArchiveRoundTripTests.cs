@@ -249,4 +249,34 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
             Directory.Delete(workspace, true);
         }
     }
+
+    [Fact]
+    public void VerifyRejectsOversizedManifestBeforeParsing()
+    {
+        String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        String root = Path.Combine(workspace, "evidence");
+        String manifestPath = Path.Combine(workspace, "manifest.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            String evidencePath = Path.Combine(root, "sample.txt");
+            File.WriteAllText(evidencePath, "original");
+            Int64 oversizedLength = 64L * 1024 * 1024 + 1;
+            using (FileStream stream = File.Create(manifestPath))
+            {
+                stream.SetLength(oversizedLength);
+            }
+
+            InvalidDataException problem = Assert.Throws<InvalidDataException>(() =>
+                EvidenceArchive.Verify(root, manifestPath));
+
+            Assert.Contains("64 MiB", problem.Message);
+            Assert.Equal(oversizedLength, new FileInfo(manifestPath).Length);
+            Assert.Equal("original", File.ReadAllText(evidencePath));
+        }
+        finally
+        {
+            Directory.Delete(workspace, true);
+        }
+    }
 }
