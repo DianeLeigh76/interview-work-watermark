@@ -162,6 +162,17 @@ public static class EvidenceArchive
             actual.Where(path => !recorded.Contains(path)).ToArray());
     }
 
+    /// <summary>Checks evidence and returns a named result for application workflows.</summary>
+    public static ArchiveVerificationResult VerifyWithResult(
+        String input, String manifestFile, String? expectedDigest = null,
+        CancellationToken cancellationToken = default,
+        IProgress<Int32>? completedFiles = null)
+    {
+        var result = Verify(input, manifestFile, expectedDigest, cancellationToken, completedFiles);
+        return new ArchiveVerificationResult(result.Manifest, result.Matching,
+            result.Changed, result.Missing, result.Unexpected, expectedDigest is not null);
+    }
+
     private static Manifest ReadValidatedManifest(String manifestFile, String? expectedDigest, CancellationToken cancellationToken)
     {
         // Reject linked manifest paths and hash exactly the bytes being parsed.
