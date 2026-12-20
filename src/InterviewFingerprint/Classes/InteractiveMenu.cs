@@ -235,6 +235,11 @@ internal static class InteractiveMenu
             }
 
             String value = StripMatchingQuotes(input.Trim());
+            if (value.StartsWith("--", StringComparison.Ordinal))
+            {
+                Console.WriteLine("Enter the requested value, not a command-line option. Use a full path for files or folders.");
+                continue;
+            }
             if (required && String.IsNullOrWhiteSpace(value))
             {
                 Console.WriteLine("This information is required. Try again, or enter Q to cancel.");
