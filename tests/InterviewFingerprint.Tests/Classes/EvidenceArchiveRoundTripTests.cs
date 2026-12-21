@@ -27,7 +27,12 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
             var archive = EvidenceArchive.Create(root, manifestPath, "synthetic-test");
             Byte[] manifestBytes = File.ReadAllBytes(manifestPath);
 
-            var initial = EvidenceArchive.Verify(root, manifestPath, archive.Sha256);
+            var initial = EvidenceArchive.VerifyWithResult(root, manifestPath, archive.Sha256);
+            Assert.True(initial.AllFilesMatch);
+            Assert.True(initial.SuppliedDigestMatched);
+            var withoutDigest = EvidenceArchive.VerifyWithResult(root, manifestPath);
+            Assert.True(withoutDigest.AllFilesMatch);
+            Assert.False(withoutDigest.SuppliedDigestMatched);
             Assert.Equal(3, initial.Matching.Length);
             Assert.Empty(initial.Changed);
             Assert.Empty(initial.Missing);
@@ -37,7 +42,9 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
             File.Delete(Path.Combine(root, "missing.txt"));
             File.WriteAllText(Path.Combine(root, "unexpected.txt"), "new");
 
-            var result = EvidenceArchive.Verify(root, manifestPath, archive.Sha256);
+            var result = EvidenceArchive.VerifyWithResult(root, manifestPath, archive.Sha256);
+            Assert.False(result.AllFilesMatch);
+            Assert.True(result.SuppliedDigestMatched);
             Assert.Equal(new String[] { "matching.txt" }, result.Matching);
             Assert.Equal(new String[] { "changed.txt" }, result.Changed);
             Assert.Equal(new String[] { "missing.txt" }, result.Missing);
