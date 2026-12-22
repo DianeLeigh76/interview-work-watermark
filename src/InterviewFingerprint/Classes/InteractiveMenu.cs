@@ -123,7 +123,7 @@ internal static class InteractiveMenu
         List<String> arguments = [command];
         foreach ((String name, String prompt) in required)
         {
-            String? value = Ask(prompt, true);
+            String? value = AskRequiredOption(command, name, prompt);
             if (value is null)
             {
                 return null;
@@ -149,6 +149,37 @@ internal static class InteractiveMenu
         }
 
         return arguments.ToArray();
+    }
+
+    private static String? AskRequiredOption(String command, String name, String prompt)
+    {
+        while (true)
+        {
+            String? value = Ask(prompt, true);
+            if (value is null)
+            {
+                return null;
+            }
+
+            if (name == "in" && (command is "archive" or "check-archive"))
+            {
+                if (Directory.Exists(value))
+                {
+                    return value;
+                }
+
+                Console.WriteLine("That folder could not be found. Check the path and try again.");
+                continue;
+            }
+
+            if ((name is "in" or "a" or "b" or "manifest") && !File.Exists(value))
+            {
+                Console.WriteLine("That file could not be found. Check the path and try again.");
+                continue;
+            }
+
+            return value;
+        }
     }
 
     private static Boolean HasImageSecret()
