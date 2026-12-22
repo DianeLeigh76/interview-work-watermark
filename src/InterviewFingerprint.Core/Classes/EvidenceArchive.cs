@@ -372,6 +372,11 @@ public static class EvidenceArchive
         }
 
         DateTime lastWriteBefore = File.GetLastWriteTimeUtc(path);
+        if (initialLength == 0)
+        {
+            throw new InvalidDataException("Manifest is empty. Choose a valid evidence manifest.");
+        }
+
         Byte[] bytes = new Byte[(Int32)initialLength];
         Int32 offset = 0;
         while (offset < bytes.Length)
