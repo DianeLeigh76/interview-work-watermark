@@ -258,6 +258,93 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
     }
 
     [Fact]
+    public void CreateRejectsFilesAddedDuringProgressWithoutPublishingManifest()
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String root = Path.Combine(workspace.Root, "evidence");
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        Directory.CreateDirectory(root);
+        String originalPath = Path.Combine(root, "original.txt");
+        String addedPath = Path.Combine(root, "added.txt");
+        File.WriteAllText(originalPath, "original");
+        List<Int32> reported = new List<Int32>();
+        progressCallback = completed =>
+        {
+            reported.Add(completed);
+            File.WriteAllText(addedPath, "new");
+        };
+
+        InvalidDataException problem = Assert.Throws<InvalidDataException>(() =>
+            EvidenceArchive.CreateWithResult(root, manifestPath, "inventory-change",
+                CancellationToken.None, this));
+
+        Assert.Contains("file list changed during archive creation", problem.Message);
+        Assert.Equal(new Int32[] { 1 }, reported.ToArray());
+        Assert.False(File.Exists(manifestPath));
+        Assert.Single(Directory.GetFileSystemEntries(workspace.Root));
+        Assert.Equal("original", File.ReadAllText(originalPath));
+        Assert.Equal("new", File.ReadAllText(addedPath));
+    }
+
+    [Fact]
+    public void VerifyRejectsFilesAddedDuringProgressWithoutChangingManifest()
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String root = Path.Combine(workspace.Root, "evidence");
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        Directory.CreateDirectory(root);
+        String originalPath = Path.Combine(root, "original.txt");
+        String addedPath = Path.Combine(root, "added.txt");
+        File.WriteAllText(originalPath, "original");
+        var archive = EvidenceArchive.CreateWithResult(root, manifestPath, "inventory-change");
+        Byte[] originalManifest = File.ReadAllBytes(manifestPath);
+        List<Int32> reported = new List<Int32>();
+        progressCallback = completed =>
+        {
+            reported.Add(completed);
+            File.WriteAllText(addedPath, "new");
+        };
+
+        InvalidDataException problem = Assert.Throws<InvalidDataException>(() =>
+            EvidenceArchive.VerifyWithResult(root, manifestPath, archive.Sha256,
+                CancellationToken.None, this));
+
+        Assert.Contains("file list changed during verification", problem.Message);
+        Assert.Equal(new Int32[] { 1 }, reported.ToArray());
+        Assert.Equal(originalManifest, File.ReadAllBytes(manifestPath));
+        Assert.Equal("original", File.ReadAllText(originalPath));
+        Assert.Equal("new", File.ReadAllText(addedPath));
+    }
+
+    [Fact]
+    public void VerifyReportsProgressForMissingAndChangedEntries()
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String root = Path.Combine(workspace.Root, "evidence");
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        Directory.CreateDirectory(root);
+        String changedPath = Path.Combine(root, "changed.txt");
+        String missingPath = Path.Combine(root, "missing.txt");
+        File.WriteAllText(Path.Combine(root, "matching.txt"), "original");
+        File.WriteAllText(changedPath, "before");
+        File.WriteAllText(missingPath, "removed");
+        var archive = EvidenceArchive.CreateWithResult(root, manifestPath, "progress-count");
+        File.WriteAllText(changedPath, "after");
+        File.Delete(missingPath);
+
+        List<Int32> reported = new List<Int32>();
+        progressCallback = reported.Add;
+        var result = EvidenceArchive.VerifyWithResult(root, manifestPath, archive.Sha256,
+            CancellationToken.None, this);
+
+        Assert.Equal(new Int32[] { 1, 2, 3 }, reported.ToArray());
+        Assert.Equal(new String[] { "matching.txt" }, result.Matching);
+        Assert.Equal(new String[] { "changed.txt" }, result.Changed);
+        Assert.Equal(new String[] { "missing.txt" }, result.Missing);
+        Assert.Empty(result.Unexpected);
+    }
+
+    [Fact]
     public void VerifyRejectsOversizedManifestBeforeParsing()
     {
         String workspace = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

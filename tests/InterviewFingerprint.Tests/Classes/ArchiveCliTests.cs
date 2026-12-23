@@ -22,6 +22,8 @@ public sealed class ArchiveCliTests
         Byte[] manifestBytes = File.ReadAllBytes(manifest);
         String digest = Convert.ToHexString(SHA256.HashData(manifestBytes));
         Assert.Contains("Manifest SHA-256: " + digest, archived.Output);
+        Assert.DoesNotContain("Progress:", archived.Output);
+        Assert.DoesNotContain("Press Ctrl+C to cancel.", archived.Output);
         using (JsonDocument document = JsonDocument.Parse(manifestBytes))
         {
             JsonElement files = document.RootElement.GetProperty("Files");
@@ -41,6 +43,8 @@ public sealed class ArchiveCliTests
             "check-archive", "--in", evidence, "--manifest", manifest, "--sha256", digest);
         Assert.Equal(0, verified.ExitCode);
         Assert.Contains("2/2 match; 0 unrecorded files", verified.Output);
+        Assert.DoesNotContain("Progress:", verified.Output);
+        Assert.DoesNotContain("Press Ctrl+C to cancel.", verified.Output);
 
         File.AppendAllText(Path.Combine(evidence, "sample.txt"), "Deliberate change.\n");
         CliResult tampered = await CliRunner.RunAsync(null,
