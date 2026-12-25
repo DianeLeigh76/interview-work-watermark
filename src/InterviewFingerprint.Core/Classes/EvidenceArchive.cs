@@ -179,6 +179,33 @@ public static class EvidenceArchive
             throw new InvalidDataException("Evidence file list changed during verification.");
         }
 
+        // Recheck files reported as matching before returning a successful result.
+        // Progress callbacks or concurrent writers may have modified earlier files.
+        HashSet<String> matchingPaths = new HashSet<String>(matching, comparer);
+        foreach (var item in validated)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!matchingPaths.Contains(item.Relative))
+            {
+                continue;
+            }
+
+            EvidenceFiles.RejectLinkedAncestors(item.File);
+            var snapshot = EvidenceOutput.HashFileAndLength(item.File, cancellationToken);
+            if (snapshot.Bytes != item.Record.Bytes ||
+                !snapshot.Sha256.Equals(item.Record.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Evidence file contents changed during verification: " + item.Relative);
+            }
+        }
+
+        String[] verifiedInventory = EvidenceFiles.Enumerate(root, cancellationToken)
+            .Select(file => EvidenceFiles.ToManifestPath(root, file)).ToArray();
+        if (!verifiedInventory.SequenceEqual(actual, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException("Evidence file list changed during verification.");
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         HashSet<String> recorded = new HashSet<String>(validated.Select(item => item.Relative), comparer);
         return (manifest, matching.ToArray(), changed.ToArray(), missing.ToArray(),
