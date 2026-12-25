@@ -36,6 +36,13 @@ public static class EvidenceArchive
             throw new InvalidDataException("Evidence file list changed during archive creation.");
         }
 
+        ValidateCollectedRecords(root, records, cancellationToken);
+        IReadOnlyList<String> verifiedInventory = EvidenceFiles.Enumerate(root, cancellationToken);
+        if (!inventory.SequenceEqual(verifiedInventory, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException("Evidence file list changed during archive creation.");
+        }
+
         ValidatePortableManifestTree(records.Select(record => record.Path), cancellationToken);
         Manifest manifest = new Manifest(1, submissionId, DateTimeOffset.UtcNow, records);
         cancellationToken.ThrowIfCancellationRequested();
@@ -77,6 +84,22 @@ public static class EvidenceArchive
         }
 
         return records.ToArray();
+    }
+
+    private static void ValidateCollectedRecords(String root, FileRecord[] records,
+        CancellationToken cancellationToken)
+    {
+        foreach (FileRecord record in records)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            String file = EvidenceFiles.Resolve(root, record.Path);
+            (String Sha256, Int64 Bytes) snapshot = EvidenceOutput.HashFileAndLength(file, cancellationToken);
+            if (snapshot.Bytes != record.Bytes ||
+                !String.Equals(snapshot.Sha256, record.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Evidence file contents changed during archive creation: " + record.Path);
+            }
+        }
     }
 
     private static void ValidateDestination(String root, String destination)
