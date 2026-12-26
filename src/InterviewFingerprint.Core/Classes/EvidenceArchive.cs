@@ -141,7 +141,7 @@ public static class EvidenceArchive
 
         String root = Path.GetFullPath(input);
         EvidenceFiles.RejectLinkedAncestors(root);
-        Manifest manifest = ReadValidatedManifest(manifestFile, expectedDigest, cancellationToken);
+        Manifest manifest = InspectManifest(manifestFile, expectedDigest, cancellationToken);
         StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         HashSet<String> expected = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
         List<(String File, String Relative, FileRecord Record)> validated = new();
@@ -223,8 +223,17 @@ public static class EvidenceArchive
             result.Changed, result.Missing, result.Unexpected, expectedDigest is not null);
     }
 
-    private static Manifest ReadValidatedManifest(String manifestFile, String? expectedDigest, CancellationToken cancellationToken)
+    /// <summary>Validates manifest metadata without checking the original evidence files.</summary>
+    public static Manifest InspectManifest(String manifestFile, String? expectedDigest = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(manifestFile);
+        if (expectedDigest is not null && (expectedDigest.Length != 64 || !expectedDigest.All(Uri.IsHexDigit)))
+        {
+            throw new ArgumentException("Expected SHA-256 must be exactly 64 hexadecimal characters.");
+        }
+
         // Reject linked manifest paths and hash exactly the bytes being parsed.
         EvidenceFiles.RejectLinkedAncestors(manifestFile);
         Byte[] manifestBytes = ReadManifestBytes(manifestFile, cancellationToken);
@@ -238,13 +247,26 @@ public static class EvidenceArchive
             new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
             ?? throw new InvalidDataException("Invalid manifest.");
         ValidateManifestSchema(manifest);
+        HashSet<String> paths = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
+        foreach (FileRecord entry in manifest.Files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateFileMetadata(entry);
+            EvidenceFiles.ValidateManifestPath(entry.Path);
+            if (!paths.Add(entry.Path))
+            {
+                throw new InvalidDataException("Manifest contains duplicate file paths.");
+            }
+        }
+
+        ValidatePortableManifestTree(paths, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return manifest;
     }
 
     private static void ValidateGeneratedManifest(String path, Manifest expected, CancellationToken cancellationToken)
     {
-        Manifest actual = ReadValidatedManifest(path, null, cancellationToken);
+        Manifest actual = InspectManifest(path, null, cancellationToken);
         if (actual.SchemaVersion != expected.SchemaVersion ||
             !String.Equals(actual.SubmissionId, expected.SubmissionId, StringComparison.Ordinal) ||
             actual.RecordedUtc != expected.RecordedUtc ||
@@ -303,12 +325,7 @@ public static class EvidenceArchive
         foreach (FileRecord entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (entry is null || entry.Bytes < 0 ||
-                String.IsNullOrEmpty(entry.Sha256) ||
-                entry.Sha256.Length != 64 || !entry.Sha256.All(Uri.IsHexDigit))
-            {
-                throw new InvalidDataException("Manifest contains invalid file metadata.");
-            }
+            ValidateFileMetadata(entry);
 
             String file = EvidenceFiles.Resolve(root, entry.Path);
             String relative = EvidenceFiles.ToManifestPath(root, file);
@@ -318,6 +335,16 @@ public static class EvidenceArchive
             }
 
             validated.Add((file, relative, entry));
+        }
+    }
+
+    private static void ValidateFileMetadata(FileRecord entry)
+    {
+        if (entry is null || entry.Bytes < 0 ||
+            String.IsNullOrEmpty(entry.Sha256) ||
+            entry.Sha256.Length != 64 || !entry.Sha256.All(Uri.IsHexDigit))
+        {
+            throw new InvalidDataException("Manifest contains invalid file metadata.");
         }
     }
 
