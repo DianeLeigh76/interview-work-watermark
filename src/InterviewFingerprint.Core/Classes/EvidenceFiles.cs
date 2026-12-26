@@ -106,21 +106,7 @@ public static class EvidenceFiles
 
     public static String Resolve(String root, String relative)
     {
-        if (String.IsNullOrWhiteSpace(relative) ||
-            relative.Contains('\\') ||
-            relative.Contains(':') ||
-            Path.IsPathRooted(relative))
-        {
-            throw new InvalidDataException("Manifest contains an invalid relative path.");
-        }
-
-        String[] segments = relative.Split('/');
-        if (segments.Any(segment => segment is "" or "." or ".."))
-        {
-            throw new InvalidDataException("Manifest contains a non-canonical relative path.");
-        }
-
-        ValidatePortableSegments(relative);
+        ValidateManifestPath(relative);
         String fullRoot = Path.GetFullPath(root);
         String file = Path.GetFullPath(Path.Combine(fullRoot,
             relative.Replace('/', Path.DirectorySeparatorChar)));
@@ -143,6 +129,26 @@ public static class EvidenceFiles
         }
 
         return file;
+    }
+
+    /// <summary>Validates a portable manifest path without accessing the filesystem.</summary>
+    public static void ValidateManifestPath(String relative)
+    {
+        if (String.IsNullOrWhiteSpace(relative) ||
+            relative.Contains('\\') ||
+            relative.Contains(':') ||
+            Path.IsPathRooted(relative))
+        {
+            throw new InvalidDataException("Manifest contains an invalid relative path.");
+        }
+
+        String[] segments = relative.Split('/');
+        if (segments.Any(segment => segment is "" or "." or ".."))
+        {
+            throw new InvalidDataException("Manifest contains a non-canonical relative path.");
+        }
+
+        ValidatePortableSegments(relative);
     }
 
     // Windows treats these names as devices even when followed by an extension.
