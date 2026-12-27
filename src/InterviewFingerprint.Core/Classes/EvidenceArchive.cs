@@ -243,6 +243,7 @@ public static class EvidenceArchive
         cancellationToken.ThrowIfCancellationRequested();
         using JsonDocument document = JsonDocument.Parse(manifestBytes);
         RejectDuplicateJsonProperties(document.RootElement, cancellationToken);
+        RequireManifestProperties(document.RootElement, cancellationToken);
         Manifest manifest = document.RootElement.Deserialize<Manifest>(
             new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
             ?? throw new InvalidDataException("Invalid manifest.");
@@ -262,6 +263,31 @@ public static class EvidenceArchive
         ValidatePortableManifestTree(paths, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return manifest;
+    }
+
+    private static void RequireManifestProperties(JsonElement root, CancellationToken cancellationToken)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("SchemaVersion", out _) ||
+            !root.TryGetProperty("SubmissionId", out _) ||
+            !root.TryGetProperty("RecordedUtc", out _) ||
+            !root.TryGetProperty("Files", out JsonElement files) ||
+            files.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("Manifest is missing required metadata.");
+        }
+
+        foreach (JsonElement entry in files.EnumerateArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.ValueKind != JsonValueKind.Object ||
+                !entry.TryGetProperty("Path", out _) ||
+                !entry.TryGetProperty("Sha256", out _) ||
+                !entry.TryGetProperty("Bytes", out _))
+            {
+                throw new InvalidDataException("Manifest file entry is missing required metadata.");
+            }
+        }
     }
 
     private static void ValidateGeneratedManifest(String path, Manifest expected, CancellationToken cancellationToken)
