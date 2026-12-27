@@ -241,7 +241,7 @@ public static class EvidenceArchive
         ValidateManifestDigest(manifestBytes, expectedDigest);
 
         cancellationToken.ThrowIfCancellationRequested();
-        using JsonDocument document = JsonDocument.Parse(manifestBytes);
+        using JsonDocument document = ParseManifestDocument(manifestBytes);
         RejectDuplicateJsonProperties(document.RootElement, cancellationToken);
         RequireManifestProperties(document.RootElement, cancellationToken);
         Manifest manifest = document.RootElement.Deserialize<Manifest>(
@@ -263,6 +263,19 @@ public static class EvidenceArchive
         ValidatePortableManifestTree(paths, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return manifest;
+    }
+
+    private static JsonDocument ParseManifestDocument(Byte[] manifestBytes)
+    {
+        try
+        {
+            return JsonDocument.Parse(manifestBytes);
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                "The manifest is not valid JSON. Choose an intact evidence manifest file.", exception);
+        }
     }
 
     private static void RequireManifestProperties(JsonElement root, CancellationToken cancellationToken)
