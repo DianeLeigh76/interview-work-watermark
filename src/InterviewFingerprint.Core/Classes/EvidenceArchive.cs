@@ -244,9 +244,7 @@ public static class EvidenceArchive
         using JsonDocument document = ParseManifestDocument(manifestBytes);
         RejectDuplicateJsonProperties(document.RootElement, cancellationToken);
         RequireManifestProperties(document.RootElement, cancellationToken);
-        Manifest manifest = document.RootElement.Deserialize<Manifest>(
-            new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
-            ?? throw new InvalidDataException("Invalid manifest.");
+        Manifest manifest = DeserializeManifest(document.RootElement);
         ValidateManifestSchema(manifest);
         HashSet<String> paths = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
         foreach (FileRecord entry in manifest.Files)
@@ -263,6 +261,24 @@ public static class EvidenceArchive
         ValidatePortableManifestTree(paths, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return manifest;
+    }
+
+    private static Manifest DeserializeManifest(JsonElement root)
+    {
+        try
+        {
+            return root.Deserialize<Manifest>(
+                new JsonSerializerOptions
+                {
+                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+                })
+                ?? throw new InvalidDataException("Invalid manifest.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                "The manifest contains unsupported fields or invalid metadata values. Choose a valid evidence manifest file.", exception);
+        }
     }
 
     private static JsonDocument ParseManifestDocument(Byte[] manifestBytes)
