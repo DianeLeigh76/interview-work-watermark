@@ -373,4 +373,69 @@ public sealed class EvidenceArchiveRoundTripTests : IProgress<Int32>
             Directory.Delete(workspace, true);
         }
     }
+
+    [Theory]
+    [InlineData("SchemaVersion")]
+    [InlineData("SubmissionId")]
+    [InlineData("RecordedUtc")]
+    [InlineData("Files")]
+    [InlineData("Path")]
+    [InlineData("Sha256")]
+    [InlineData("Bytes")]
+    public void InspectRejectsMissingRequiredMetadata(String property)
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String root = Path.Combine(workspace.Root, "evidence");
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        Directory.CreateDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "empty.txt"), Array.Empty<Byte>());
+        EvidenceArchive.Create(root, manifestPath, "required-metadata");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        var target = property is "Path" or "Sha256" or "Bytes"
+            ? document["Files"]![0]!.AsObject()
+            : document;
+        Assert.True(target.Remove(property));
+        File.WriteAllText(manifestPath, document.ToJsonString());
+
+        InvalidDataException problem = Assert.Throws<InvalidDataException>(() =>
+            EvidenceArchive.InspectManifest(manifestPath));
+
+        Assert.Contains("missing required metadata", problem.Message);
+    }
+
+    [Fact]
+    public void InspectAcceptsZeroByteEntryWithoutOriginalEvidence()
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String root = Path.Combine(workspace.Root, "evidence");
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        Directory.CreateDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "empty.txt"), Array.Empty<Byte>());
+        var archive = EvidenceArchive.Create(root, manifestPath, "offline-inspection");
+        Directory.Delete(root, true);
+
+        var manifest = EvidenceArchive.InspectManifest(manifestPath, archive.Sha256);
+
+        Assert.Equal("offline-inspection", manifest.SubmissionId);
+        var entry = Assert.Single(manifest.Files);
+        Assert.Equal("empty.txt", entry.Path);
+        Assert.Equal(0L, entry.Bytes);
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<Byte>())),
+            entry.Sha256.ToUpperInvariant());
+        Assert.False(Directory.Exists(root));
+    }
+
+    [Fact]
+    public void InspectWrapsMalformedJsonInActionableError()
+    {
+        using TemporaryDirectory workspace = new TemporaryDirectory();
+        String manifestPath = Path.Combine(workspace.Root, "manifest.json");
+        File.WriteAllText(manifestPath, "{");
+
+        InvalidDataException problem = Assert.Throws<InvalidDataException>(() =>
+            EvidenceArchive.InspectManifest(manifestPath));
+
+        Assert.Contains("not valid JSON", problem.Message);
+        Assert.IsType<System.Text.Json.JsonException>(problem.InnerException);
+    }
 }
