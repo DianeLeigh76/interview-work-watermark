@@ -515,7 +515,14 @@ public static class EvidenceArchive
         {
             cancellationToken.ThrowIfCancellationRequested();
             Int32 count = Math.Min(128 * 1024, bytes.Length - offset);
-            stream.ReadExactly(bytes.AsSpan(offset, count));
+            try
+            {
+                stream.ReadExactly(bytes.AsSpan(offset, count));
+            }
+            catch (EndOfStreamException exception)
+            {
+                throw new InvalidDataException("Manifest was truncated while being read. Choose an intact evidence manifest file.", exception);
+            }
             offset += count;
         }
 
