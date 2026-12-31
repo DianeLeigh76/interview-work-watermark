@@ -29,6 +29,18 @@ internal static class Program
             ValidateOptions(command, options);
             switch (command)
             {
+                case "submission-create":
+                {
+                    return CreateSubmission(options);
+                }
+                case "submission-list":
+                {
+                    return ListSubmissions(options);
+                }
+                case "submission-show":
+                {
+                    return ShowSubmission(options);
+                }
                 case "mark":
                 {
                     return MarkImage(options);
@@ -65,6 +77,32 @@ internal static class Program
             Console.Error.WriteLine($"Error: {JsonSerializer.Serialize(problem.Message)}");
             return 2;
         }
+    }
+
+    private static SubmissionStore OpenSubmissionStore(Dictionary<String, String> options)
+    {
+        return options.TryGetValue("directory", out String? directory)
+            ? new SubmissionStore(directory) : new SubmissionStore();
+    }
+
+    private static Int32 CreateSubmission(Dictionary<String, String> options)
+    {
+        options.TryGetValue("employer", out String? employer);
+        SubmissionRecord record = OpenSubmissionStore(options).Create(Required(options, "title"), employer);
+        Console.WriteLine(JsonSerializer.Serialize(record));
+        return 0;
+    }
+
+    private static Int32 ListSubmissions(Dictionary<String, String> options)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(OpenSubmissionStore(options).List()));
+        return 0;
+    }
+
+    private static Int32 ShowSubmission(Dictionary<String, String> options)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(OpenSubmissionStore(options).Load(Required(options, "id"))));
+        return 0;
     }
 
     private static Int32 MarkImage(Dictionary<String, String> options)
@@ -388,6 +426,9 @@ internal static class Program
     {
         String[] allowed = command switch
         {
+            "submission-create" => ["title", "employer", "directory"],
+            "submission-list" => ["directory"],
+            "submission-show" => ["id", "directory"],
             "mark" => ["in", "out", "id", "strength"],
             "verify" => ["in", "id", "reference"],
             "code-fingerprint" => ["in"],
@@ -450,6 +491,9 @@ internal static class Program
     private static void Usage() => Console.WriteLine("""
         InterviewFingerprint — an experimental image fingerprint and evidence manifest tool
         Commands:
+          submission-create --title TITLE [--employer NAME] [--directory PRIVATE_FOLDER]
+          submission-list [--directory PRIVATE_FOLDER]
+          submission-show --id ID [--directory PRIVATE_FOLDER]
           mark          --in art.png --out marked.png --id submission-123 [--strength 24]
           verify        --in suspected.png --id submission-123 [--reference originally-marked.png]
           code-fingerprint --in file.cs
