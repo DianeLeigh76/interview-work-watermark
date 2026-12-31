@@ -13,9 +13,9 @@ internal static class InteractiveMenu
                 return 0;
             }
 
-            if (selection.Trim() is not ("1" or "2" or "3" or "4" or "5" or "6"))
+            if (selection.Trim() is not ("1" or "2" or "3" or "4" or "5" or "6" or "7" or "8" or "9"))
             {
-                Console.WriteLine("That is not a menu choice. Please enter a number from 0 to 6.");
+                Console.WriteLine("That is not a menu choice. Please enter a number from 0 to 9.");
                 continue;
             }
 
@@ -70,6 +70,12 @@ internal static class InteractiveMenu
                 [("in", "Full path to the folder of files you want to check"),
                  ("manifest", "Full path to the JSON record file created earlier")],
                 [("sha256", "Optional: the 64-character record checksum you saved separately")]),
+            "7" => Collect("submission-create", "Save a new local submission with an automatically generated identifier. This metadata is not encrypted and is not proof of authorship.",
+                [("title", "A name for your assignment")],
+                [("employer", "Optional: employer name")]),
+            "8" => ["submission-list"],
+            "9" => Collect("submission-show", "Look up a saved submission using its identifier from option 8.",
+                [("id", "The saved submission identifier")], []),
             _ => null
         };
     }
@@ -88,9 +94,12 @@ internal static class InteractiveMenu
         Console.WriteLine("4. Compare two C# code files");
         Console.WriteLine("5. Create a record of a folder of files");
         Console.WriteLine("6. Check whether recorded files have changed");
+        Console.WriteLine("7. Create a saved submission");
+        Console.WriteLine("8. List saved submissions");
+        Console.WriteLine("9. View a saved submission");
         Console.WriteLine();
         Console.WriteLine("0. Exit");
-        Console.Write("Enter a number (0-6), or Q to exit: ");
+        Console.Write("Enter a number (0-9), or Q to exit: ");
     }
 
     private static void ShowOperationResult(Int32 result)
