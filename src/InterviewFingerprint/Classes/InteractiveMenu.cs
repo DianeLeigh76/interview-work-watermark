@@ -74,10 +74,52 @@ internal static class InteractiveMenu
                 [("title", "A name for your assignment")],
                 [("employer", "Optional: employer name")]),
             "8" => ["submission-list"],
-            "9" => Collect("submission-show", "Look up a saved submission using its identifier from option 8.",
-                [("id", "The saved submission identifier")], []),
+            "9" => ChooseSavedSubmission(),
             _ => null
         };
+    }
+
+    private static String[]? ChooseSavedSubmission()
+    {
+        IReadOnlyList<InterviewFingerprint.Records.SubmissionRecord> records;
+        try
+        {
+            records = new SubmissionStore().List();
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Console.WriteLine("Unable to read saved submissions. Check the storage folder and try again.");
+            return null;
+        }
+
+        if (records.Count == 0)
+        {
+            Console.WriteLine("No saved submissions yet. Choose option 7 to create one.");
+            return null;
+        }
+
+        Console.WriteLine("Choose a saved submission:");
+        for (Int32 index = 0; index < records.Count; index++)
+        {
+            InterviewFingerprint.Records.SubmissionRecord record = records[index];
+            Console.WriteLine($"{index + 1}. {record.Title} | {record.Employer ?? "No employer"} | {record.CreatedUtc:yyyy-MM-dd} | {record.Id}");
+        }
+
+        while (true)
+        {
+            String? choice = Ask("Enter the number beside your submission", true);
+            if (choice is null)
+            {
+                return null;
+            }
+
+            if (Int32.TryParse(choice, out Int32 number) && number >= 1 && number <= records.Count)
+            {
+                return ["submission-show", "--id", records[number - 1].Id];
+            }
+
+            Console.WriteLine("Choose a number from the list, or enter Q to cancel.");
+        }
     }
 
     private static void ShowMainMenu()
