@@ -201,6 +201,14 @@ public sealed class SubmissionStore
                 }
             }
 
+            if (!fields.Contains(nameof(SubmissionRecord.SchemaVersion)) ||
+                !fields.Contains(nameof(SubmissionRecord.Id)) ||
+                !fields.Contains(nameof(SubmissionRecord.Title)) ||
+                !fields.Contains(nameof(SubmissionRecord.CreatedUtc)))
+            {
+                throw new InvalidDataException("Submission record is missing required metadata. Choose an intact record.");
+            }
+
             return document.RootElement.Deserialize<SubmissionRecord>(JsonOptions)
                 ?? throw new InvalidDataException("Submission record is empty.");
         }
